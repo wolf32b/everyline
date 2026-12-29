@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "everyline"
+description = "Find out what every line of a config file does: remove it, run a command, see what changes."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "wolf32b" }]
+keywords = ["config", "configuration", "cleanup", "testing", "cli", "developer-tools"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dynamic = ["version"]
+
+[project.urls]
+Source = "https://github.com/wolf32b/everyline"
+Issues = "https://github.com/wolf32b/everyline/issues"
+Changelog = "https://github.com/wolf32b/everyline/blob/main/CHANGELOG.md"
+
+[project.scripts]
+everyline = "everyline.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]
+
+[tool.hatch.version]
+path = "src/everyline/__init__.py"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

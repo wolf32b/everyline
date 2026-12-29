@@ -1,0 +1,13 @@
+{
+  // Which of these options does this project need?
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "strict": true,
+    "noUnusedLocals": true,
+    "removeComments": true,
+    "declarationMap": false,
+    "outDir": "dist"
+  },
+  "files": ["greet.ts"]
+}

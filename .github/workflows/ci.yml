@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -e . ruff mypy
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy --platform linux src
+      - run: mypy --platform win32 src
+
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: windows-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e . pytest
+      - run: python -m pytest
+
+  # Real tools on real files, as the readme shows them.
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install . ruff
+      - name: TypeScript compiler options
+        working-directory: examples/typescript
+        run: |
+          npm install --no-audit --no-fund --silent
+          everyline tsconfig.json --with node_modules -- npx tsc | tee out.txt
+          grep -A1 '"strict"' out.txt | grep -q "TS7006"
+          grep -q '^= .*"declarationMap"' out.txt
+      - name: Lint exceptions
+        run: everyline pyproject.toml -- ruff check --no-cache .
+      - name: Ignore patterns
+        run: |
+          mkdir -p dist && touch dist/x
+          everyline .gitignore --in-place -- git ls-files --others --exclude-standard | tee out.txt
+          grep -q '^\* .*dist/' out.txt
+          git diff --exit-code
