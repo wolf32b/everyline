@@ -28,6 +28,8 @@ _COMMENTS: dict[str, tuple[str, ...]] = {
     ".lua": ("--",),
     **dict.fromkeys((".md", ".txt", ".html", ".xml", ".csv"), ()),
 }
+_JSON = {".json", ".jsonc", ".json5"}
+_YAML = {".yml", ".yaml"}
 _SECTIONED = {".toml", ".ini", ".cfg", ".conf"}
 _SECTION = re.compile(r"\[+[^\[\]]+\]+\s*(?:[#;].*)?$")
 _STRING = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`")
@@ -61,7 +63,7 @@ def split(text: str, name: str = "") -> list[Part]:
     comments = comment_prefixes(name)
     suffix = PurePath(name).suffix.lower()
     sectioned = suffix in _SECTIONED or PurePath(name).name in (".flake8", ".coveragerc", ".editorconfig")
-    ends, inner = _block_ends(lines, comments, sectioned)
+    ends, inner = _block_ends(lines, comments, sectioned, suffix in _YAML)
 
     def collect(first: int, stop: int) -> list[Part]:
         found = []
@@ -77,7 +79,11 @@ def split(text: str, name: str = "") -> list[Part]:
             i = last + 1
         return found
 
-    return collect(0, len(lines))
+    parts = collect(0, len(lines))
+    if suffix in _JSON and len(parts) == 1 and parts[0].text in ("{", "["):
+        # Without the outer brackets there is no document left to compare.
+        return parts[0].children
+    return parts
 
 
 def remove(text: str, parts: list[Part], name: str = "") -> str:
@@ -85,9 +91,36 @@ def remove(text: str, parts: list[Part], name: str = "") -> str:
     lines = text.splitlines(keepends=True)
     gone = {number - 1 for part in parts for number in range(part.first, part.last + 1)}
     kept = [line for index, line in enumerate(lines) if index not in gone]
-    if PurePath(name).suffix.lower() == ".json":
+    suffix = PurePath(name).suffix.lower()
+    if suffix in (".py", ".pyi"):
+        kept = _fill_empty_bodies(lines, gone)
+    elif suffix == ".json":
         _drop_trailing_commas(kept)
     return "".join(kept)
+
+
+def _fill_empty_bodies(lines: list[str], gone: set[int]) -> list[str]:
+    """Put ``pass`` where a Python function, loop or condition lost its whole body."""
+    kept: list[str] = []
+    above = ""  # The last line of code that stays.
+    gap = ""  # The first line of code that was removed after it.
+
+    def fill(below: str) -> None:
+        opens = above.split(" #")[0].rstrip().endswith(":") and _indent(above) < _indent(gap)
+        if gap and opens and (not below or _indent(below) <= _indent(above)):
+            kept.append(gap[: len(gap) - len(gap.lstrip())] + "pass\n")
+
+    for index, line in enumerate(lines):
+        code = bool(line.strip()) and not line.strip().startswith("#")
+        if index in gone:
+            gap = gap or (line if code else "")
+            continue
+        if code:
+            fill(line)
+            above, gap = line, ""
+        kept.append(line)
+    fill("")
+    return kept
 
 
 def _drop_trailing_commas(lines: list[str]) -> None:
@@ -107,7 +140,9 @@ def _indent(line: str) -> int:
     return len(line.expandtabs(8)) - len(line.expandtabs(8).lstrip())
 
 
-def _block_ends(lines: list[str], comments: tuple[str, ...], sectioned: bool) -> tuple[dict[int, int], dict[int, int]]:
+def _block_ends(
+    lines: list[str], comments: tuple[str, ...], sectioned: bool, yaml: bool = False
+) -> tuple[dict[int, int], dict[int, int]]:
     """Find where every block ends, and where the parts inside it end.
 
     Line numbers are counted from 0. The first value maps the first line of a
@@ -154,11 +189,18 @@ def _block_ends(lines: list[str], comments: tuple[str, ...], sectioned: bool) ->
                     if line.strip()[0] in _OPEN.values():
                         inner[start] = i
     outside = [i for i in code if not inside[i]]
+
+    def belongs(line: str, head: str) -> bool:
+        if _indent(line) != _indent(head):
+            return _indent(line) > _indent(head)
+        # YAML allows the items of a list at the level of their key.
+        return yaml and line.lstrip().startswith("- ") and not head.lstrip().startswith("- ")
+
     # An indented body belongs to the line above it.
     for position, i in enumerate(outside):
         last = i
         for j in outside[position + 1 :]:
-            if _indent(lines[j]) <= _indent(lines[i]):
+            if not belongs(lines[j], lines[i]):
                 break
             last = max(j, ends.get(j, j))
         if last > i:
